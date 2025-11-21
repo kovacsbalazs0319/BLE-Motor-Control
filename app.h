@@ -45,5 +45,8 @@ void app_process_action(void);
 
  sl_status_t update_report_motor_characteristic(uint8_t data_send);
  sl_status_t send_report_motor_notification(void);
+ sl_status_t send_motor_error_notification(uint8_t data_send);
+
+#define SIG_MOTOR   (1u << 0)
 
 #endif // APP_H

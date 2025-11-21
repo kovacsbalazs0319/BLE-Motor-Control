@@ -47,6 +47,8 @@ static uint8_t advertising_set_handle = 0xff;
 // Sends notification of the Report Button characteristic.
  sl_status_t send_report_motor_notification(void);
 
+ sl_status_t send_motor_error_notification(uint8_t data_send);
+
 uint8_t current_motor_position;
 
 /**************************************************************************//**
@@ -60,9 +62,8 @@ SL_WEAK void app_init(void)
   init_DIR_and_STEP_pins();
 
 
+  init_limit_switch_irq();
   // Reseting the window to closed state on every boot for current_motor_position reference.
-
-  //szedd ki a kommentet az élesből ez csak a HOme Assistantos tesztelés miatt kell
   move_motor_to_closed_state();
 
 }
@@ -184,7 +185,12 @@ void sl_bt_on_event(sl_bt_msg_t *evt)
         app_log_info("%d",data_recv);
         // Turn Motor to position
 
-        motor_move_to_percent(data_recv);
+        if (data_recv == 0) {
+            move_motor_to_closed_state();
+        } else {
+            motor_move_to_percent(data_recv);;
+        }
+
       }
       break;
 
@@ -213,6 +219,17 @@ void sl_bt_on_event(sl_bt_msg_t *evt)
     // Add additional event handlers here as your application requires!      //
     ///////////////////////////////////////////////////////////////////////////
 
+    case sl_bt_evt_system_external_signal_id: {
+      uint32_t sig = evt->data.evt_system_external_signal.extsignals;
+
+      if (sig & SIG_MOTOR) {
+        uint8_t err = shared_get_motor_err();
+        app_log("External motor error signal, err=%d\r\n", err);
+
+        send_motor_error_notification(err);
+      }
+
+    } break;
     // -------------------------------
     // Default event handler.
     default:
@@ -275,3 +292,28 @@ void sl_bt_on_event(sl_bt_msg_t *evt)
   }
   return sc;
 }
+
+ /***************************************************************************//**
+  * Sends notification of the Motor Error characteristic.
+  *
+  * Reads the current motor state from the local GATT database and sends it as a
+  * notification.
+  * Used for Home Assistant to display the current position.
+  ******************************************************************************/
+ sl_status_t send_motor_error_notification(uint8_t data_send)
+ {
+   sl_status_t sc;
+
+
+   app_log("data to send (motor_error): %d\r\n", data_send);
+
+   sc = sl_bt_gatt_server_notify_all(gattdb_motor_error,
+                                     sizeof(data_send),
+                                     &data_send);
+   if (sc == SL_STATUS_OK) {
+     app_log_append(" Notification sent (motor_error): 0x%02x\r\n", (int)data_send);
+   } else {
+     app_log("Cannot send gattdb_motor_error. sc = %d\r\n", sc);
+   }
+   return sc;
+ }

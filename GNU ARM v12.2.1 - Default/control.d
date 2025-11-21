@@ -89,7 +89,8 @@ control.o: ../control.c \
  c:\users\balazs\simplicitystudio\sdks\gecko_sdk\platform\emlib\inc\em_core_generic.h \
  C:\Users\Balazs\SimplicityStudio\v5_workspace\Project_lab\config/emlib_core_debug_config.h \
  ../app.h \
- C:\Users\Balazs\SimplicityStudio\v5_workspace\Project_lab\config/sl_emlib_gpio_init_pin_switch_config.h
+ C:\Users\Balazs\SimplicityStudio\v5_workspace\Project_lab\config/sl_emlib_gpio_init_pin_switch_config.h \
+ c:\users\balazs\simplicitystudio\sdks\gecko_sdk\platform\emdrv\gpiointerrupt\inc\gpiointerrupt.h
 c:\users\balazs\simplicitystudio\sdks\gecko_sdk\platform\common\toolchain\inc\sl_gcc_preinclude.h:
 ../control.h:
 c:\users\balazs\simplicitystudio\sdks\gecko_sdk\platform\emlib\inc\em_common.h:
@@ -181,3 +182,4 @@ c:\users\balazs\simplicitystudio\sdks\gecko_sdk\platform\emlib\inc\em_core_gener
 C:\Users\Balazs\SimplicityStudio\v5_workspace\Project_lab\config/emlib_core_debug_config.h:
 ../app.h:
 C:\Users\Balazs\SimplicityStudio\v5_workspace\Project_lab\config/sl_emlib_gpio_init_pin_switch_config.h:
+c:\users\balazs\simplicitystudio\sdks\gecko_sdk\platform\emdrv\gpiointerrupt\inc\gpiointerrupt.h:
