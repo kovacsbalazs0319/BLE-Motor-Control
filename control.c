@@ -41,7 +41,7 @@
 #define LIMIT_SWITCH_PRESSED_LEVEL   1
 
 // Window (in steps) around 0 where the limit switch is considered "near zero"
-#define LIMIT_OK_WINDOW_STEPS       50    // +/- 50 steps ~ +/- 3%
+#define LIMIT_OK_WINDOW_STEPS       150    // +/- 150 steps ~ +/- 9%
 
 // Debounce time for the limit switch in milliseconds
 #define LIMIT_DEBOUNCE_MS           30
@@ -330,6 +330,7 @@ sl_status_t motor_move_to_percent(int target_percent)
     }
 
     // ---- Synchronous limit switch safety check ----
+
     bool level     = GPIO_PinInGet(LIMIT_SWITCH_PORT, LIMIT_SWITCH_PIN);
     bool near_zero = (current_motor_steps >= -LIMIT_OK_WINDOW_STEPS) &&
                      (current_motor_steps <=  LIMIT_OK_WINDOW_STEPS);
@@ -343,7 +344,8 @@ sl_status_t motor_move_to_percent(int target_percent)
 
       GPIO_PinOutSet(ENABLE_PORT, ENABLE_PIN);  // Disable motor immediately
 
-      app_log("Motor synchronous limit error:\r\nLimit switch pressed early at: steps=%d dir_closing=%d\r\n",
+      app_log("Motor synchronous limit error:\r\n"
+              "Limit switch pressed early at: steps=%d dir_closing=%d\r\n",
               current_motor_steps, dir_is_closing);
 
       motor_report_error_if_changed();
@@ -352,9 +354,6 @@ sl_status_t motor_move_to_percent(int target_percent)
 
     sl_sleeptimer_delay_millisecond(10);
   }
-
-  // Disable motor when done or aborted
-  GPIO_PinOutSet(ENABLE_PORT, ENABLE_PIN);
 
   if (s_motor_error == MOTOR_ERR_NONE) {
     s_motor_state = MOTOR_STATE_IDLE;
