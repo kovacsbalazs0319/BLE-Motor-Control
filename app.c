@@ -40,15 +40,14 @@
 // The advertising set handle allocated from Bluetooth stack.
 static uint8_t advertising_set_handle = 0xff;
 
-//szia
+// Updates the Motor Position Feedback characteristic.
+sl_status_t update_report_motor_characteristic(uint8_t data_send);
+// Sends notification of the Motor Position Feedback characteristic.
+sl_status_t send_report_motor_notification(void);
+// Sends notification of the Motor Error characteristic.
+sl_status_t send_motor_error_notification(uint8_t data_send);
 
-// Updates the Report Button characteristic.
- sl_status_t update_report_motor_characteristic(uint8_t data_send);
-// Sends notification of the Report Button characteristic.
- sl_status_t send_report_motor_notification(void);
-
- sl_status_t send_motor_error_notification(uint8_t data_send);
-
+// Current motor position in percent (0..100), shared with control.c
 uint8_t current_motor_position;
 
 /**************************************************************************//**
@@ -56,16 +55,14 @@ uint8_t current_motor_position;
  *****************************************************************************/
 SL_WEAK void app_init(void)
 {
-
-  app_log_info("move_motor_to_closed_state() kezdődik");
+  // Initialize motor control GPIOs and limit switch interrupt, then home to 0%
+  app_log_info("Application init: homing motor to closed state\r\n");
 
   init_DIR_and_STEP_pins();
-
-
   init_limit_switch_irq();
-  // Reseting the window to closed state on every boot for current_motor_position reference.
-  move_motor_to_closed_state();
 
+  // Reset the window to closed state on every boot for current_motor_position reference.
+  move_motor_to_closed_state();
 }
 
 /**************************************************************************//**
@@ -73,9 +70,6 @@ SL_WEAK void app_init(void)
  *****************************************************************************/
 SL_WEAK void app_process_action(void)
 {
-
-
-
   /////////////////////////////////////////////////////////////////////////////
   // Put your additional application code here!                              //
   // This is called infinitely.                                              //
@@ -124,8 +118,8 @@ void sl_bt_on_event(sl_bt_msg_t *evt)
       // Button events can be received from now on.
       sl_button_enable(SL_SIMPLE_BUTTON_INSTANCE(0));
 
-      // Check the report button state, then update the characteristic and
-      // send notification.
+      // Check the current motor state, then update the characteristic and
+      // send an initial notification.
       sc = update_report_motor_characteristic(current_motor_position);
       app_log_status_error(sc);
 
@@ -138,15 +132,15 @@ void sl_bt_on_event(sl_bt_msg_t *evt)
     // -------------------------------
     // This event indicates that a new connection was opened.
     case sl_bt_evt_connection_opened_id:
-      app_log_info("Connection opened.\n");
+      app_log_info("Connection opened.\r\n");
       break;
 
     // -------------------------------
     // This event indicates that a connection was closed.
     case sl_bt_evt_connection_closed_id:
-      app_log_info("Connection closed.\n");
+      app_log_info("Connection closed.\r\n");
 
-      // In this case close the window
+      // On disconnect, move the window back to the closed state.
       move_motor_to_closed_state();
 
       // Generate data for advertising
@@ -182,15 +176,14 @@ void sl_bt_on_event(sl_bt_msg_t *evt)
           break;
         }
 
-        app_log_info("%d",data_recv);
-        // Turn Motor to position
+        app_log_info("Received target motor position: %d%%\r\n", data_recv);
 
+        // Move motor to requested position (0% uses a dedicated homing function).
         if (data_recv == 0) {
-            move_motor_to_closed_state();
+          move_motor_to_closed_state();
         } else {
-            motor_move_to_percent(data_recv);;
+          motor_move_to_percent(data_recv);
         }
-
       }
       break;
 
@@ -198,25 +191,44 @@ void sl_bt_on_event(sl_bt_msg_t *evt)
     // This event occurs when the remote device enabled or disabled the
     // notification.
     case sl_bt_evt_gatt_server_characteristic_status_id:
-      if (gattdb_report_motor == evt->data.evt_gatt_server_characteristic_status.characteristic) {
-        // A local Client Characteristic Configuration descriptor was changed in
-        // the gattdb_report_motor characteristic.
+      // ---- REPORT MOTOR NOTIFICATION (position) ----
+      if (gattdb_report_motor
+          == evt->data.evt_gatt_server_characteristic_status.characteristic) {
+
         if (evt->data.evt_gatt_server_characteristic_status.client_config_flags
             & sl_bt_gatt_notification) {
-          // The client just enabled the notification. Send notification of the
-          // current button state stored in the local GATT table.
-          app_log_info("Notification enabled.");
 
+          app_log_info("Notification enabled for report_motor.\r\n");
           sc = send_report_motor_notification();
           app_log_status_error(sc);
+
         } else {
-          app_log_info("Notification disabled.\n");
+          app_log_info("Notification disabled for report_motor.\r\n");
         }
       }
+
+      // ---- MOTOR ERROR NOTIFICATION ----
+      else if (gattdb_motor_error
+          == evt->data.evt_gatt_server_characteristic_status.characteristic) {
+
+        if (evt->data.evt_gatt_server_characteristic_status.client_config_flags
+            & sl_bt_gatt_notification) {
+
+          app_log_info("Notification enabled for motor_error.\r\n");
+
+          uint8_t err = shared_get_motor_err();
+          sc = send_motor_error_notification(err);
+          app_log_status_error(sc);
+
+        } else {
+          app_log_info("Notification disabled for motor_error.\r\n");
+        }
+      }
+
       break;
 
     ///////////////////////////////////////////////////////////////////////////
-    // Add additional event handlers here as your application requires!      //
+    // Additional event handlers                                              //
     ///////////////////////////////////////////////////////////////////////////
 
     case sl_bt_evt_system_external_signal_id: {
@@ -224,12 +236,12 @@ void sl_bt_on_event(sl_bt_msg_t *evt)
 
       if (sig & SIG_MOTOR) {
         uint8_t err = shared_get_motor_err();
-        app_log("External motor error signal, err=%d\r\n", err);
+        app_log("External motor error signal, err=%u\r\n", (unsigned)err);
 
-        send_motor_error_notification(err);
+        (void)send_motor_error_notification(err);
       }
-
     } break;
+
     // -------------------------------
     // Default event handler.
     default:
@@ -237,14 +249,12 @@ void sl_bt_on_event(sl_bt_msg_t *evt)
   }
 }
 
-
-
 /***************************************************************************//**
  * Updates the Motor Position Feedback characteristic.
  *
- * Checks the current motor state and then writes it into the local GATT table.
+ * Writes the current motor position into the local GATT table.
  ******************************************************************************/
- sl_status_t update_report_motor_characteristic(uint8_t data_send)
+sl_status_t update_report_motor_characteristic(uint8_t data_send)
 {
   sl_status_t sc;
 
@@ -254,7 +264,7 @@ void sl_bt_on_event(sl_bt_msg_t *evt)
                                                sizeof(data_send),
                                                &data_send);
   if (sc == SL_STATUS_OK) {
-    app_log_info("Attribute written: 0x%02x", (int)data_send);
+    app_log_info("Attribute written (report_motor): 0x%02x\r\n", (int)data_send);
   }
 
   return sc;
@@ -264,16 +274,15 @@ void sl_bt_on_event(sl_bt_msg_t *evt)
  * Sends notification of the Motor Position Feedback characteristic.
  *
  * Reads the current motor state from the local GATT database and sends it as a
- * notification.
- * Used for Home Assistant to display the current position.
+ * notification. Used by Home Assistant to display the current position.
  ******************************************************************************/
- sl_status_t send_report_motor_notification(void)
+sl_status_t send_report_motor_notification(void)
 {
   sl_status_t sc;
   uint8_t data_send;
   size_t data_len;
 
-  // Read report button characteristic stored in local GATT database.
+  // Read report_motor characteristic stored in local GATT database.
   sc = sl_bt_gatt_server_read_attribute_value(gattdb_report_motor,
                                               0,
                                               sizeof(data_send),
@@ -288,32 +297,33 @@ void sl_bt_on_event(sl_bt_msg_t *evt)
                                     sizeof(data_send),
                                     &data_send);
   if (sc == SL_STATUS_OK) {
-    app_log_append(" Notification sent: 0x%02x\n", (int)data_send);
+    app_log_append(" Notification sent (report_motor): 0x%02x\r\n",
+                   (int)data_send);
   }
   return sc;
 }
 
- /***************************************************************************//**
-  * Sends notification of the Motor Error characteristic.
-  *
-  * Reads the current motor state from the local GATT database and sends it as a
-  * notification.
-  * Used for Home Assistant to display the current position.
-  ******************************************************************************/
- sl_status_t send_motor_error_notification(uint8_t data_send)
- {
-   sl_status_t sc;
+/***************************************************************************//**
+ * Sends notification of the Motor Error characteristic.
+ *
+ * Sends the current motor error code as a notification. This is used by
+ * Home Assistant to display motor fault conditions (e.g. unexpected limit hit,
+ * homing timeout, etc.).
+ ******************************************************************************/
+sl_status_t send_motor_error_notification(uint8_t data_send)
+{
+  sl_status_t sc;
 
+  app_log("Data to send (motor_error): %u\r\n", (unsigned)data_send);
 
-   app_log("data to send (motor_error): %d\r\n", data_send);
-
-   sc = sl_bt_gatt_server_notify_all(gattdb_motor_error,
-                                     sizeof(data_send),
-                                     &data_send);
-   if (sc == SL_STATUS_OK) {
-     app_log_append(" Notification sent (motor_error): 0x%02x\r\n", (int)data_send);
-   } else {
-     app_log("Cannot send gattdb_motor_error. sc = %d\r\n", sc);
-   }
-   return sc;
- }
+  sc = sl_bt_gatt_server_notify_all(gattdb_motor_error,
+                                    sizeof(data_send),
+                                    &data_send);
+  if (sc == SL_STATUS_OK) {
+    app_log_append(" Notification sent (motor_error): 0x%02x\r\n",
+                   (int)data_send);
+  } else {
+    app_log("Cannot send gattdb_motor_error. sc = %ld\r\n", (long)sc);
+  }
+  return sc;
+}
